@@ -161,12 +161,14 @@ the code
 ##### 4.1) 4160: bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
   method calls **nova/objects/block_device.py**
 
-  - line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
-    - line 128: calls nova/db/api.py to get block device mapping (4.1.1)
-    - line 138: calls nova/object/block_device.py function _from_db_object(4.1.2)
+  --> line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
 
-      123     @base.remotable_classmethod
-      124     def get_by_volume_id(cls, context, volume_id,
+  ----> line 128: calls nova/db/api.py to get block device mapping (4.1.1)
+    
+  ----> line 138: calls nova/object/block_device.py function _from_db_object(4.1.2)
+
+    123     @base.remotable_classmethod
+    124     def get_by_volume_id(cls, context, volume_id,
     125                          instance_uuid=None, expected_attrs=None):
     126         if expected_attrs is None:
     127             expected_attrs = []
@@ -233,14 +235,17 @@ the code
 ##### 4.2) 4162: driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
  method calls **nova/virt/block_device.py**
 
-  - line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
-    - looks like this class handles all the driver function implementation 
-    - attach() see step 6
+  --> line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
+    
+  ----> looks like this class handles all the driver function implementation 
+    
+  ----> attach() see step 6
  
 #### 5) in nova/compute/manager.py 
 
-  - line 4169: `def _attach_volume(self, context, instance, bdm)`
-    - line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True) (step 6)
+  --> line 4169: `def _attach_volume(self, context, instance, bdm)`
+    
+  ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True) (step 6)
 
     4169     def _attach_volume(self, context, instance, bdm):
     4170         context = context.elevated()
@@ -268,9 +273,11 @@ the code
 
   
 #### 6) above method calls nova/virt/block_device.py 
-  - calls the DriverVolumeBlockDevice attach() function 
-  - line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
-    - line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7)
+  --> calls the DriverVolumeBlockDevice attach() function 
+  
+  --> line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
+    
+  ----> line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7)
 
     221     @update_db
     222     def attach(self, context, instance, volume_api, virt_driver,
@@ -320,10 +327,9 @@ the code
     266 
 
 ##### 6.1) line 231 from (6) calls nova/virt/libvirt/driver.py 
-  - line 1141: def get_volume_connector(self, instance)
-    - getting information from nova.conf and writing them into connector and passing it back to attach_volume()
-
-  gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
+  --> line 1141: def get_volume_connector(self, instance)
+    
+  ----> getting information from nova.conf and writing them into connector and passing it back to attach_volume(), gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
 
     1162         connector = {'ip': CONF.my_ip,
     1163                      'host': CONF.host}
@@ -339,26 +345,29 @@ the code
     1173 
 
 ##### 6.2) line 232 from (6) calls nova/volume/cinder.py 
-  - line 269: def initialize_connection(self, context, volume_id, connector)
-    - call cinder api through cinderclient to initialize connection 
+  --> line 269: def initialize_connection(self, context, volume_id, connector)
+    
+  ----> call cinder api through cinderclient to initialize connection 
 
     return cinderclient(context).volumes.initialize_connection(volume_id, connector)
 
 ###### 6.2.1) the above method calls cinder/volume/api.py     
-  - cinderclient = cinder rest api handler
-  - line 432: def initialize_connection 
+  --> cinderclient = cinder rest api handler
+  
+  --> line 432: def initialize_connection 
 
     return self.volume_rpcapi.initialize_connection(context, volume, connector)
 
-    - volume_rpcapi --> cinder/volume/rpcapi.py line 116: 
+  ------> volume_rpcapi --> cinder/volume/rpcapi.py line 116: 
 
     def initialize_connection(...) 
         cctxt = self.client.prepare(server=volume['host'])
         return cctxt.call(ctxt, 'initialize_connection', volume_id=volume['id'], connector=connector)
 
 ###### 6.2.2) cctxt.call calls cinder/volume/manager.py 
-  - line 741: def initialize_connection() 
-    - line 803: conn_info = self.driver.initialize_connection(volume, connector)
+  --> line 741: def initialize_connection() 
+    
+  ----> line 803: conn_info = self.driver.initialize_connection(volume, connector)
 
 ###### 6.2.3) above calls cinder/volume/driver.py which calls cinder/volume/drivers/block_device.py 
 
