@@ -99,7 +99,7 @@
  
   send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
 
-#### 4) Above method calls nova/compute/manager.py 
+#### 4) Above method calls **nova/compute/manager.py** 
   message reaches manager
 
   line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
@@ -116,7 +116,7 @@
      bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
 
 ##### 4.1) bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
-  method calls nova/objects/block_device.py
+  method calls **nova/objects/block_device.py**
 
   line 124: def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)
 
@@ -138,11 +138,11 @@
 
   get block device object by volume id     
  
-  Above method calls nova/db/api.py 
+  Above method calls **nova/db/api.py**
 
   line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
 
-  Above method calls nova/openstack/common/db/api.py - class DBAPI 
+  Above method calls **nova/openstack/common/db/api.py** - class DBAPI 
 
     # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
 
@@ -166,7 +166,7 @@
     return block_device_obj
 
 ##### 4.2) driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
- method calls nova/virt/block_device.py
+ method calls **nova/virt/block_device.py**
 
  transform driver block device to driver volume block device 
 
