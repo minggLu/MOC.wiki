@@ -54,10 +54,13 @@ the code
     return {'volumeAttachment': attachment}
 
 #### 2) Above calls nova/compute/api.py 
-  - line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
-    - which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
-      - which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
-      - and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
+  --> line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
+
+  ----> which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
+
+  ------> which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
+
+  ------> and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
 
   the code for `def _attach_volume()`
 
@@ -101,10 +104,13 @@ the code
 
 #### 3) Above calls nova/compute/rpcapi.py 
 
-  - line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
-    - send message request to queuing system 
-    - send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
-    - using rpc.cast() operation (see 4)
+  --> line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
+
+  ---->send message request to queuing system 
+    
+  ----> send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
+    
+  ----> using rpc.cast() operation (see 4)
 
      340     def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None):
      341         # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
@@ -124,11 +130,15 @@ the code
 
 
 #### 4) Above method calls nova/compute/manager.py 
-  - message reaches manager
-  - line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
-    - line 4160 calls nova/objects/block_device.py (4.1)
-    - line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class (4.2)
-  - attach_volume() calls _attach_volume() (see step 5)
+  --> message reaches manager
+
+  --> line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
+
+  ----> line 4160 calls nova/objects/block_device.py (4.1)
+    
+  ----> line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class (4.2)
+
+  --> attach_volume() calls _attach_volume() (see step 5)
 
     4152     @object_compat
     4153     @wrap_exception()
