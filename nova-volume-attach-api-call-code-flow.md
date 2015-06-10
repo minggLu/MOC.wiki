@@ -165,8 +165,8 @@ the code
     - line 128: calls nova/db/api.py to get block device mapping (4.1.1)
     - line 138: calls nova/object/block_device.py function _from_db_object(4.1.2)
 
-    123     @base.remotable_classmethod
-    124     def get_by_volume_id(cls, context, volume_id,
+      123     @base.remotable_classmethod
+      124     def get_by_volume_id(cls, context, volume_id,
     125                          instance_uuid=None, expected_attrs=None):
     126         if expected_attrs is None:
     127             expected_attrs = []
