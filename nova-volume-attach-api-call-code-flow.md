@@ -136,7 +136,7 @@ the code
 
   ----> line 4160 calls nova/objects/block_device.py (4.1)
     
-  ----> line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class (4.2)
+  ----> line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class, transfer the driver block device into driver volume block device (4.2)
 
   --> attach_volume() calls _attach_volume() (see step 5)
 
