@@ -1,7 +1,7 @@
 #### 1) starts at /usr/lib/python2.7/site-packages/nova/api/openstack/compute/contrib/volumes.py
-  - line 388: `def create(self, req, server_id, body)`
-    - line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
-      - `compute_api` from `nova.compute.API()` (see 2)
+  * line 388: `def create(self, req, server_id, body)`
+    * line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
+      * `compute_api` from `nova.compute.API()` (see 2)
 
 
 
