@@ -51,7 +51,7 @@
     # TODO(justinsb): How do I return "accepted" here?
     return {'volumeAttachment': attachment}
 
-  - compute_api from nova.compute.API()
+  **compute_api from nova.compute.API()**
 
 #### 2) Above calls nova/compute/api.py 
   line 2782: `def attach_volume(self, context, instance, volume_id, ...)` which calls 
@@ -71,16 +71,16 @@
         volume = self.volume_api.get(context, volume_id)
         self.volume_api.check_attach(context, volume, instance=instance)
         self.volume_api.reserve_volume(context, volume_id)
-        **=>** self.compute_rpcapi.attach_volume(context, instance, volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
+        self.compute_rpcapi.attach_volume(context, instance, volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
     except Exception:
         with excutils.save_and_reraise_exception():
             volume_bdm.destroy(context)
     return device
   
-  compute_rpcapi from nova.compute.rpcapi
+  **compute_rpcapi from nova.compute.rpcapi**
 
-#### 3) Above calls nova/compute/rpcapi.py Remote Procedure Call api, use to communicate with different nova components 
-  line: 340: def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)
+#### 3) Above calls nova/compute/rpcapi.py 
+  line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
 
     # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
     # version bump - they are not needed when using bdm objects.
@@ -94,11 +94,15 @@
     cctxt = self.client.prepare(server=_compute_host(None, instance), version=version)
     cctxt.cast(ctxt, 'attach_volume', **kw)
     rpc.cast (one-way call) over 
-    send message request to queuing system  
-    send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
+
+  send message request to queuing system 
+ 
+  send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
 
 #### 4) Above method calls nova/compute/manager.py 
-  line 4156: def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)
+  message reaches manager
+
+  line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
 
     if not bdm: 
         bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
@@ -106,8 +110,10 @@
     driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm)
     try:
         return self._attach_volume(context, instance, driver_bdm)
-         -> line 4169: def _attach_volume(self, context, instance, bdm)
-              -> bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
+
+  line 4169: def _attach_volume(self, context, instance, bdm)
+
+     bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
 
 ##### 4.1) bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
   method calls nova/objects/block_device.py
@@ -119,25 +125,29 @@
     db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
     if not db_bdm:
         raise exception.VolumeBDMNotFound(volume_id=volume_id)
-    # NOTE (ndipanov): Move this to the db layer into a
-  
-  get_by_instance_and_volume_id method
+    # NOTE (ndipanov): Move this to the db layer into a get_by_instance_and_volume_id method
   
     if instance_uuid and instance_uuid != db_bdm['instance_uuid']:
         raise exception.InvalidVolume(
             reason=_("Volume does not belong to the ""requested instance."))
     return cls._from_db_object(context, cls(), db_bdm,expected_attrs=expected_attrs)
+
   get block device mapping from database 
 
-  line 128:  db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
+  line 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
 
   get block device object by volume id     
+ 
   Above method calls nova/db/api.py 
 
-  -line 1194: return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)
+  line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
+
   Above method calls nova/openstack/common/db/api.py - class DBAPI 
-      # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
+
+    # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
+
   line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
+
   line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
 
     if expected_attrs is None:
