@@ -210,7 +210,8 @@
         return cctxt.call(ctxt, 'initialize_connection', volume_id=volume['id'], connector=connector)
 
 ###### 5.2.2) cctxt.call calls cinder/volume/manager.py 
-  line 741: def initialize_connection() \n
+  line 741: def initialize_connection() 
+
   line 803: conn_info = self.driver.initialize_connection(volume, connector)
 
 ###### 5.2.3) above calls cinder/volume/drivers.py which calls cinder/volume/drivers/block_device.py 
