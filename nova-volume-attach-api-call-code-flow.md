@@ -79,6 +79,7 @@
 
 #### 3) Above calls nova/compute/rpcapi.py Remote Procedure Call api, use to communicate with different nova components 
   line: 340: def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)
+
     # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
     # version bump - they are not needed when using bdm objects.
     version = '3.16'
@@ -96,6 +97,7 @@
 
 #### 4) Above method calls nova/compute/manager.py 
   line 4156: def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)
+
     if not bdm: 
         bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
                 context, volume_id)
@@ -107,7 +109,8 @@
 
 ##### 4.1) bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
   method calls nova/objects/block_device.py
-  -> line 124: def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)
+
+  line 124: def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)
 
     if expected_attrs is None:
         expected_attrs = []
@@ -124,15 +127,16 @@
     return cls._from_db_object(context, cls(), db_bdm,expected_attrs=expected_attrs)
   get block device mapping from database 
 
-  -> line 128:  db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
+  line 128:  db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
 
   get block device object by volume id     
   Above method calls nova/db/api.py 
-  -> line 1194: return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)
+
+  -line 1194: return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)
   Above method calls nova/openstack/common/db/api.py - class DBAPI 
       # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
-  -> line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
-  ---> line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
+  line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
+  line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
 
     if expected_attrs is None:
         expected_attrs = []
@@ -151,12 +155,15 @@
 
 ##### 4.2) driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
  method calls nova/virt/block_device.py
+
  transform driver block device to driver volume block device 
- -> line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
+
+ line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
       
 #### 5) above method calls nova/virt/block_device.py 
   line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
-  -> line 246: virt_driver.attach_volume(context, connection_info, instance, self['mount_device'], disk_bus=self['disk_bus'], device_type=self['device_type'], encryption=encryption)  
+
+  line 246: virt_driver.attach_volume(context, connection_info, instance, self['mount_device'], disk_bus=self['disk_bus'], device_type=self['device_type'], encryption=encryption)  
 
     volume = volume_api.get(context, self.volume_id)
     volume_id = volume['id']
@@ -182,28 +189,34 @@
     volume_api.attach(context, volume_id, instance['uuid'], self['mount_device'], mode=mode)
 
 ##### 5.1) above method calls nova/virt/libvirt/driver.py 
-  -> line 1141: def get_volume_connector(self, instance)
+  line 1141: def get_volume_connector(self, instance)
+
   gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
 
 ##### 5.2) above method calls nova/volume/cinder.py 
-  -> line 269: def initialize_connection(self, context, volume_id, connector)
-  -> return cinderclient(context).volumes.initialize_connection(volume_id, connector)
+  line 269: def initialize_connection(self, context, volume_id, connector)
+
+    return cinderclient(context).volumes.initialize_connection(volume_id, connector)
 
 ###### 5.2.1) cinderclient = cinder rest api handler, the above method calls cinder/volume/api.py     
-  -> line 432: def initialize_connection 
+  line 432: def initialize_connection 
+
     return self.volume_rpcapi.i-nitialize_connection(context, volume, connector)
-  -> cinder/volume/rpcapi.py line 116: 
+
+  cinder/volume/rpcapi.py line 116: 
+
     def initialize_connection(...) 
         cctxt = self.client.prepare(server=volume['host'])
         return cctxt.call(ctxt, 'initialize_connection', volume_id=volume['id'], connector=connector)
 
 ###### 5.2.2) cctxt.call calls cinder/volume/manager.py 
-  -> line 741: def initialize_connection() \n
-  -> line 803: conn_info = self.driver.initialize_connection(volume, connector)
+  line 741: def initialize_connection() \n
+  line 803: conn_info = self.driver.initialize_connection(volume, connector)
 
 ###### 5.2.3) above calls cinder/volume/drivers.py which calls cinder/volume/drivers/block_device.py 
-           -> line 64: def initialize_connection(self, volume, connector)
+  line 64: def initialize_connection(self, volume, connector)
 
 #### 6) Above method calls nova/virt/libvirt/driver.py
-    line 1210: def attach_volume(self, context, connection_info, instance, mountpoint, disk_bus=None, device_type=None, encryption=None)
-    default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
+  line 1210: def attach_volume(self, context, connection_info, instance, mountpoint, disk_bus=None, device_type=None, encryption=None)
+
+  default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
