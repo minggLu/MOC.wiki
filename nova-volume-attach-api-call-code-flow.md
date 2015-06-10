@@ -55,7 +55,9 @@
 
 #### 2) Above calls nova/compute/api.py 
   line 2782: def attach_volume(self, context, instance, volume_id, ...) 
-  -> line 2747: def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)
+
+  line 2747: def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)
+
     # NOTE(vish): This is done on the compute host because we want
     # to avoid a race where two devices are requested at
     # the same time. When db access is removed from
@@ -73,7 +75,7 @@
             volume_bdm.destroy(context)
     return device
   
-  - compute_rpcapi from nova.compute.rpcapi
+  compute_rpcapi from nova.compute.rpcapi
 
 #### 3) Above calls nova/compute/rpcapi.py Remote Procedure Call api, use to communicate with different nova components 
   line: 340: def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)
