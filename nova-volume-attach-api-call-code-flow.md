@@ -101,6 +101,14 @@ the code
     2781                           task_state=[None])
     2782     
 
+  - line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
+    - which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
+      - which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
+      - and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
+
+  - line 2765, 2766, 2767 calls volume_api which is the way nova interacts with cinder volumes 
+    - they do get information, checks attach, and reserve spots but not creating a volume
+    - looks like the operation is mainly handled by nova 
 
 #### 3) Above calls nova/compute/rpcapi.py 
 
