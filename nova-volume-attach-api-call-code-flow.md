@@ -60,34 +60,43 @@
 
   the code for `def _attach_volume()`
 
-    def _attach_volume(self, context, instance, volume_id, device,
-                       disk_bus, device_type):
-        """Attach an existing volume to an existing instance.
+2747     def _attach_volume(self, context, instance, volume_id, device,
+2748                        disk_bus, device_type):
+2749         """Attach an existing volume to an existing instance.
+2750 
+2751         This method is separated to make it possible for cells version
+2752         to override it.
+2753         """
+2754         # NOTE(vish): This is done on the compute host because we want
+2755         #             to avoid a race where two devices are requested at
+2756         #             the same time. When db access is removed from
+2757         #             compute, the bdm will be created here and we will
+2758         #             have to make sure that they are assigned atomically.
+2759         device = self.compute_rpcapi.reserve_block_device_name(
+2760             context, device=device, instance=instance, volume_id=volume_id,
+2761             disk_bus=disk_bus, device_type=device_type)
+2762         volume_bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
+2763             context, volume_id)
+2764         try:
+2765             volume = self.volume_api.get(context, volume_id)
+2766             self.volume_api.check_attach(context, volume, instance=instance     )      
+2767             self.volume_api.reserve_volume(context, volume_id)
+2768             self.compute_rpcapi.attach_volume(context, instance=instance,
+2769                     volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
+2770         except Exception:
+2771             with excutils.save_and_reraise_exception():
+2772                 volume_bdm.destroy(context)
+2773    
+2774         return device
+2775 
+2776     @wrap_check_policy
+2777     @check_instance_lock
+2778     @check_instance_state(vm_state=[vm_states.ACTIVE, vm_states.PAUSED,
+2779                                     vm_states.STOPPED, vm_states.RESIZED,
+2780                                     vm_states.SOFT_DELETED],
+2781                           task_state=[None])
+2782     
 
-        This method is separated to make it possible for cells version
-        to override it.
-        """
-        # NOTE(vish): This is done on the compute host because we want
-        #             to avoid a race where two devices are requested at
-        #             the same time. When db access is removed from
-        #             compute, the bdm will be created here and we will
-        #             have to make sure that they are assigned atomically.
-        device = self.compute_rpcapi.reserve_block_device_name(
-            context, device=device, instance=instance, volume_id=volume_id,
-            disk_bus=disk_bus, device_type=device_type)
-        volume_bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
-            context, volume_id)
-        try:
-            volume = self.volume_api.get(context, volume_id)
-            self.volume_api.check_attach(context, volume, instance=instance)
-            self.volume_api.reserve_volume(context, volume_id)
-            self.compute_rpcapi.attach_volume(context, instance=instance,
-                    volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
-        except Exception:
-            with excutils.save_and_reraise_exception():
-                volume_bdm.destroy(context)
-
-        return device
 
     @wrap_check_policy
     @check_instance_lock
