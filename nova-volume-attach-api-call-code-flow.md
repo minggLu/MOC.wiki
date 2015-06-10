@@ -97,56 +97,85 @@
 2781                           task_state=[None])
 2782     
 
-
-    @wrap_check_policy
-    @check_instance_lock
-    @check_instance_state(vm_state=[vm_states.ACTIVE, vm_states.PAUSED,
-                                    vm_states.STOPPED, vm_states.RESIZED,
-                                    vm_states.SOFT_DELETED],
-                          task_state=[None])
-    
   **compute_rpcapi from nova.compute.rpcapi**
 
 #### 3) Above calls nova/compute/rpcapi.py 
   line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
 
-    # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
-    # version bump - they are not needed when using bdm objects.
-    version = '3.16'
-    kw = {'instance': instance, 'volume_id': volume_id, 'mountpoint': mountpoint, 'bdm': bdm} 
-    if not self.client.can_send_version(version):
-        # NOTE(russellb) Havana compat
-        version = self._get_compat_version('3.0', '2.0')
-        kw['instance'] = jsonutils.to_primitive(objects_base.obj_to_primitive(instance))
-        del kw['bdm']
-    cctxt = self.client.prepare(server=_compute_host(None, instance), version=version)
-    cctxt.cast(ctxt, 'attach_volume', **kw)
-    rpc.cast (one-way call) over 
+ 340     def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None):
+ 341         # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
+ 342         # version bump - they are not needed when using bdm objects.
+ 343         version = '3.16'
+ 344         kw = {'instance': instance, 'volume_id': volume_id,
+ 345               'mountpoint': mountpoint, 'bdm': bdm}
+ 346         if not self.client.can_send_version(version):
+ 347             # NOTE(russellb) Havana compat
+ 348             version = self._get_compat_version('3.0', '2.0')
+ 349             kw['instance'] = jsonutils.to_primitive(
+ 350                     objects_base.obj_to_primitive(instance))
+ 351             del kw['bdm']
+ 352         cctxt = self.client.prepare(server=_compute_host(None, instance),
+ 353                 version=version)
+ 354         cctxt.cast(ctxt, 'attach_volume', **kw)
 
   send message request to queuing system 
  
   send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
 
-#### 4) Above method calls **nova/compute/manager.py** 
+#### 4) Above method calls nova/compute/manager.py 
   message reaches manager
 
   line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
 
-    if not bdm: 
-        bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
-                context, volume_id)
-    driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm)
-    try:
-        return self._attach_volume(context, instance, driver_bdm)
+4152     @object_compat
+4153     @wrap_exception()
+4154     @reverts_task_state
+4155     @wrap_instance_fault
+4156     def attach_volume(self, context, volume_id, mountpoint,
+4157                       instance, bdm=None):
+4158         """Attach a volume to an instance."""
+4159         if not bdm:
+4160             bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
+4161                     context, volume_id)
+4162         driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm)
+4163         try:
+4164             return self._attach_volume(context, instance, driver_bdm)
+4165         except Exception:
+4166             with excutils.save_and_reraise_exception():
+4167                 bdm.destroy(context)
+4168 
 
-  line 4169: def _attach_volume(self, context, instance, bdm)
+  --> line 4169: def _attach_volume(self, context, instance, bdm)
 
-     bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
+4169     def _attach_volume(self, context, instance, bdm):
+4170         context = context.elevated()
+4171         LOG.audit(_('Attaching volume %(volume_id)s to %(mountpoint)s'),
+4172                   {'volume_id': bdm.volume_id,
+4173                   'mountpoint': bdm['mount_device']},
+4174                   context=context, instance=instance)
+4175         try:
+4176             bdm.attach(context, instance, self.volume_api, self.driver,
+4177                        do_check_attach=False, do_driver_attach=True)
+4178         except Exception:  # pylint: disable=W0702
+4179             with excutils.save_and_reraise_exception():
+4180                 LOG.exception(_("Failed to attach %(volume_id)s "
+4181                                 "at %(mountpoint)s"),
+4182                               {'volume_id': bdm.volume_id,
+4183                                'mountpoint': bdm['mount_device']},
+4184                               context=context, instance=instance)
+4185                 self.volume_api.unreserve_volume(context, bdm.volume_id)
+4186 
+4187         info = {'volume_id': bdm.volume_id}
+4188         self._notify_about_instance_usage(
+4189             context, instance, "volume.attach", extra_usage_info=info)
+4190 
 
-##### 4.1) bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
+  ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
+
+##### 4.1) 4160: `bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)`
   method calls **nova/objects/block_device.py**
 
-  line 124: def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)
+  line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
 
     if expected_attrs is None:
         expected_attrs = []
