@@ -145,33 +145,6 @@
 4167                 bdm.destroy(context)
 4168 
 
-  --> line 4169: def _attach_volume(self, context, instance, bdm)
-
-4169     def _attach_volume(self, context, instance, bdm):
-4170         context = context.elevated()
-4171         LOG.audit(_('Attaching volume %(volume_id)s to %(mountpoint)s'),
-4172                   {'volume_id': bdm.volume_id,
-4173                   'mountpoint': bdm['mount_device']},
-4174                   context=context, instance=instance)
-4175         try:
-4176             bdm.attach(context, instance, self.volume_api, self.driver,
-4177                        do_check_attach=False, do_driver_attach=True)
-4178         except Exception:  # pylint: disable=W0702
-4179             with excutils.save_and_reraise_exception():
-4180                 LOG.exception(_("Failed to attach %(volume_id)s "
-4181                                 "at %(mountpoint)s"),
-4182                               {'volume_id': bdm.volume_id,
-4183                                'mountpoint': bdm['mount_device']},
-4184                               context=context, instance=instance)
-4185                 self.volume_api.unreserve_volume(context, bdm.volume_id)
-4186 
-4187         info = {'volume_id': bdm.volume_id}
-4188         self._notify_about_instance_usage(
-4189             context, instance, "volume.attach", extra_usage_info=info)
-4190 
-
-  ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
-
 ##### 4.1) 4160: bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
   method calls **nova/objects/block_device.py**
 
@@ -198,7 +171,7 @@
 
   get block device mapping from database 
 
-  --> line 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
+###### 4.1.1) 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
 
   get block device object by volume id     
  
@@ -219,7 +192,7 @@
 
     # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
 
-  --> line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
+###### 4.1.2) 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
 
   ----> line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
 
@@ -245,49 +218,118 @@
 ##### 4.2) driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
  method calls **nova/virt/block_device.py**
 
- transform driver block device to driver volume block device 
+  line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
+   
+  This class has attach() function which will be refer to in step 6)
+ 
+####5) in nova/compute/manager.py 
+  line 4169: `def _attach_volume(self, context, instance, bdm)`
 
- line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
-      
-#### 5) above method calls nova/virt/block_device.py 
+4169     def _attach_volume(self, context, instance, bdm):
+4170         context = context.elevated()
+4171         LOG.audit(_('Attaching volume %(volume_id)s to %(mountpoint)s'),
+4172                   {'volume_id': bdm.volume_id,
+4173                   'mountpoint': bdm['mount_device']},
+4174                   context=context, instance=instance)
+4175         try:
+4176             bdm.attach(context, instance, self.volume_api, self.driver,
+4177                        do_check_attach=False, do_driver_attach=True)
+4178         except Exception:  # pylint: disable=W0702
+4179             with excutils.save_and_reraise_exception():
+4180                 LOG.exception(_("Failed to attach %(volume_id)s "
+4181                                 "at %(mountpoint)s"),
+4182                               {'volume_id': bdm.volume_id,
+4183                                'mountpoint': bdm['mount_device']},
+4184                               context=context, instance=instance)
+4185                 self.volume_api.unreserve_volume(context, bdm.volume_id)
+4186 
+4187         info = {'volume_id': bdm.volume_id}
+4188         self._notify_about_instance_usage(
+4189             context, instance, "volume.attach", extra_usage_info=info)
+4190 
+
+  ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
+  
+#### 6) above method calls nova/virt/block_device.py 
+  calls the DriverVolumeBlockDevice attach() function 
+
   line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
 
-  line 246: virt_driver.attach_volume(context, connection_info, instance, self['mount_device'], disk_bus=self['disk_bus'], device_type=self['device_type'], encryption=encryption)  
+221     @update_db
+222     def attach(self, context, instance, volume_api, virt_driver,
+223                do_check_attach=True, do_driver_attach=False):
+224         volume = volume_api.get(context, self.volume_id)
+225         if do_check_attach:
+226             volume_api.check_attach(context, volume, instance=instance)
+227 
+228         volume_id = volume['id']
+229         context = context.elevated()
+230 
+231         connector = virt_driver.get_volume_connector(instance)
+232         connection_info = volume_api.initialize_connection(context,
+233                                                            volume_id,
+234                                                            connector)
+235         if 'serial' not in connection_info:
+236             connection_info['serial'] = self.volume_id
+237         self._preserve_multipath_id(connection_info)
+238 
+239         # If do_driver_attach is False, we will attach a volume to an instance
+240         # at boot time. So actual attach is done by instance creation code.
+241         if do_driver_attach:
+242             encryption = encryptors.get_encryption_metadata(
+243                 context, volume_api, volume_id, connection_info)
+244 
+245             try:
+246                 virt_driver.attach_volume(
+247                         context, connection_info, instance,
+248                         self['mount_device'], disk_bus=self['disk_bus'],
+249                         device_type=self['device_type'], encryption=encryption)
+250             except Exception:  # pylint: disable=W0702
+251                 with excutils.save_and_reraise_exception():
+252                     LOG.exception(_("Driver failed to attach volume "
+253                                     "%(volume_id)s at %(mountpoint)s"),
+254                                   {'volume_id': volume_id,
+255                                    'mountpoint': self['mount_device']},
+256                                   context=context, instance=instance)
+257                     volume_api.terminate_connection(context, volume_id,
+258                                                     connector)
+259         self['connection_info'] = connection_info
+260 
+261         mode = 'rw'
+262         if 'data' in connection_info:
+263             mode = connection_info['data'].get('access_mode', 'rw')
+264         volume_api.attach(context, volume_id, instance['uuid'],
+265                           self['mount_device'], mode=mode)
+266 
 
-    volume = volume_api.get(context, self.volume_id)
-    volume_id = volume['id']
-    context = context.elevated()
+  --> step 7: line 246: virt_driver.attach_volume(context, connection_info, instance, self['mount_device'], disk_bus=self['disk_bus'], device_type=self['device_type'], encryption=encryption)  
 
-    connector = virt_driver.get_volume_connector(instance)
-    connection_info = volume_api.initialize_connection(context, volume_id, connector)
-
-    if do_driver_attach:
-        encryption = encryptors.get_encryption_metadata(context, volume_api, volume_id, connection_info)
-        try:
-            virt_driver.attach_volume(context, connection_info, instance, self['mount_device'], disk_bus=self['disk_bus'], device_type=self['device_type'], encryption=encryption)
-    except Exception: # pylint: disable=W0702
-        with excutils.save_and_reraise_exception():
-            LOG.exception(_("Driver failed to attach volume " "%(volume_id)s at %(mountpoint)s"), {'volume_id': volume_id, 'mountpoint': self['mount_device']}, context=context,      
-                             instance=instance)
-            volume_api.terminate_connection(context, volume_id, connector)
-    self['connection_info'] = connection_info
-
-    mode = 'rw'
-    if 'data' in connection_info:
-        mode = connection_info['data'].get('access_mode', 'rw')
-    volume_api.attach(context, volume_id, instance['uuid'], self['mount_device'], mode=mode)
-
-##### 5.1) above method calls nova/virt/libvirt/driver.py 
+##### 6.1) above method calls nova/virt/libvirt/driver.py 
   line 1141: def get_volume_connector(self, instance)
 
   gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
 
-##### 5.2) above method calls nova/volume/cinder.py 
+1162         connector = {'ip': CONF.my_ip,
+1163                      'host': CONF.host}
+1164 
+1165         if self._initiator:
+1166             connector['initiator'] = self._initiator
+1167 
+1168         if self._fc_wwnns and self._fc_wwpns:
+1169             connector["wwnns"] = self._fc_wwnns
+1170             connector["wwpns"] = self._fc_wwpns
+1171 
+1172         return connector
+1173 
+
+##### 6.2) above method calls nova/volume/cinder.py 
   line 269: def initialize_connection(self, context, volume_id, connector)
+
+  calls cinder api 
 
     return cinderclient(context).volumes.initialize_connection(volume_id, connector)
 
-###### 5.2.1) cinderclient = cinder rest api handler, the above method calls cinder/volume/api.py     
+###### 6.2.1) cinderclient = cinder rest api handler, the above method calls cinder/volume/api.py     
   line 432: def initialize_connection 
 
     return self.volume_rpcapi.i-nitialize_connection(context, volume, connector)
@@ -298,15 +340,96 @@
         cctxt = self.client.prepare(server=volume['host'])
         return cctxt.call(ctxt, 'initialize_connection', volume_id=volume['id'], connector=connector)
 
-###### 5.2.2) cctxt.call calls cinder/volume/manager.py 
+###### 6.2.2) cctxt.call calls cinder/volume/manager.py 
   line 741: def initialize_connection() 
 
   line 803: conn_info = self.driver.initialize_connection(volume, connector)
 
-###### 5.2.3) above calls cinder/volume/drivers.py which calls cinder/volume/drivers/block_device.py 
+###### 6.2.3) above calls cinder/volume/driver.py which calls cinder/volume/drivers/block_device.py 
   line 64: def initialize_connection(self, volume, connector)
 
-#### 6) Above method calls nova/virt/libvirt/driver.py
+ 64     def initialize_connection(self, volume, connector):
+ 65         if connector['host'] != volume['host']:
+ 66             return super(BlockDeviceDriver, self). \
+ 67                 initialize_connection(volume, connector)
+ 68         else:
+ 69             return {
+ 70                 'driver_volume_type': 'local',
+ 71                 'data': {'device_path': self.local_path(volume)},
+ 72             }
+ 73 
+
+#### 7) Above method calls nova/virt/libvirt/driver.py
   line 1210: def attach_volume(self, context, connection_info, instance, mountpoint, disk_bus=None, device_type=None, encryption=None)
+
+1210     def attach_volume(self, context, connection_info, instance, mountpoint,
+1211                       disk_bus=None, device_type=None, encryption=None):
+1212         instance_name = instance['name']
+1213         virt_dom = self._lookup_by_name(instance_name)
+1214         disk_dev = mountpoint.rpartition("/")[2]
+1215         bdm = {
+1216             'device_name': disk_dev,
+1217             'disk_bus': disk_bus,
+1218             'device_type': device_type}
+1219 
+1220         # Note(cfb): If the volume has a custom block size, check that
+1221         #            that we are using QEMU/KVM and libvirt >= 0.10.2. The
+1222         #            presence of a block size is considered mandatory by
+1223         #            cinder so we fail if we can't honor the request.
+1224         data = {}
+1225         if ('data' in connection_info):
+1226             data = connection_info['data']
+1227         if ('logical_block_size' in data or 'physical_block_size' in data):
+1228             if ((CONF.libvirt.virt_type != "kvm" and
+1229                  CONF.libvirt.virt_type != "qemu")):
+1230                 msg = _("Volume sets block size, but the current "
+1231                         "libvirt hypervisor '%s' does not support custom "
+1232                         "block size") % CONF.libvirt.virt_type
+1233                 raise exception.InvalidHypervisorType(msg)
+1234 
+1235             if not self.has_min_version(MIN_LIBVIRT_BLOCKIO_VERSION):
+1236                 ver = ".".join([str(x) for x in MIN_LIBVIRT_BLOCKIO_VERSION])
+1237                 msg = _("Volume sets block size, but libvirt '%s' or later is      "
+1238                         "required.") % ver
+1239                 raise exception.Invalid(msg)
+1240 
+1241         disk_info = blockinfo.get_info_from_bdm(CONF.libvirt.virt_type, bdm)
+1242         conf = self.volume_driver_method('connect_volume',
+1243                                          connection_info,
+1244                                          disk_info)
+1245         self.set_cache_mode(conf)
+1246 
+1247         try:
+1248             # NOTE(vish): We can always affect config because our
+1249             #             domains are persistent, but we should only
+1250             #             affect live if the domain is running.
+1251             flags = libvirt.VIR_DOMAIN_AFFECT_CONFIG
+1252             state = LIBVIRT_POWER_STATE[virt_dom.info()[0]]
+1253             if state in (power_state.RUNNING, power_state.PAUSED):
+1254                 flags |= libvirt.VIR_DOMAIN_AFFECT_LIVE
+1255 
+1256             # cache device_path in connection_info -- required by encryptors
+1257             if 'data' in connection_info:
+1258                 connection_info['data']['device_path'] = conf.source_path
+1259 
+1260             if encryption:
+1261                 encryptor = self._get_volume_encryptor(connection_info,
+1262                                                        encryption)
+1263                 encryptor.attach_volume(context, **encryption)
+1264 
+1265             virt_dom.attachDeviceFlags(conf.to_xml(), flags)
+1266         except Exception as ex:
+1267             if isinstance(ex, libvirt.libvirtError):
+1268                 errcode = ex.get_error_code()
+1269                 if errcode == libvirt.VIR_ERR_OPERATION_FAILED:
+1270                     self.volume_driver_method('disconnect_volume',
+1271                                               connection_info,
+1272                                               disk_dev)
+1273                     raise exception.DeviceIsBusy(device=disk_dev)
+1274 
+1275             with excutils.save_and_reraise_exception():
+1276                 self.volume_driver_method('disconnect_volume',
+1277                                           connection_info,
+1278                                           disk_dev)
 
   default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
