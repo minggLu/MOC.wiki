@@ -6,7 +6,6 @@
 
   the code 
 
-
     """Attach a volume to an instance."""
     context = req.environ['nova.context']
     authorize(context)
