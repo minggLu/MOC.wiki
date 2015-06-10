@@ -172,55 +172,75 @@
 
   ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True)
 
-##### 4.1) 4160: `bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)`
+##### 4.1) 4160: bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
   method calls **nova/objects/block_device.py**
 
   line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
 
-    if expected_attrs is None:
-        expected_attrs = []
-    db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
-    if not db_bdm:
-        raise exception.VolumeBDMNotFound(volume_id=volume_id)
-    # NOTE (ndipanov): Move this to the db layer into a get_by_instance_and_volume_id method
-  
-    if instance_uuid and instance_uuid != db_bdm['instance_uuid']:
-        raise exception.InvalidVolume(
-            reason=_("Volume does not belong to the ""requested instance."))
-    return cls._from_db_object(context, cls(), db_bdm,expected_attrs=expected_attrs)
+123     @base.remotable_classmethod
+124     def get_by_volume_id(cls, context, volume_id,
+125                          instance_uuid=None, expected_attrs=None):
+126         if expected_attrs is None:
+127             expected_attrs = []
+128         db_bdm = db.block_device_mapping_get_by_volume_id(
+129                 context, volume_id, _expected_cols(expected_attrs))
+130         if not db_bdm:
+131             raise exception.VolumeBDMNotFound(volume_id=volume_id)
+132         # NOTE (ndipanov): Move this to the db layer into a
+133         # get_by_instance_and_volume_id method
+134         if instance_uuid and instance_uuid != db_bdm['instance_uuid']:
+135             raise exception.InvalidVolume(
+136                     reason=_("Volume does not belong to the "
+137                              "requested instance."))
+138         return cls._from_db_object(context, cls(), db_bdm,
+139                                    expected_attrs=expected_attrs)
+140 
 
   get block device mapping from database 
 
-  line 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
+  --> line 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
 
   get block device object by volume id     
  
   Above method calls **nova/db/api.py**
 
-  line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
+  ----> line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
+
+1194 def block_device_mapping_get_by_volume_id(context, volume_id,
+1195         columns_to_join=None):
+1196     """Get block device mapping for a given volume."""
+1197     return IMPL.block_device_mapping_get_by_volume_id(context, volume_id,
+1198             columns_to_join)
+1199 
+
+  ------> IMPL = db_api.DBAPI
 
   Above method calls **nova/openstack/common/db/api.py** - class DBAPI 
 
     # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
 
-  line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
+  --> line 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
 
-  line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
+  ----> line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
 
-    if expected_attrs is None:
-        expected_attrs = []
-    for key in block_device_obj.fields:
-        if key in BLOCK_DEVICE_OPTIONAL_ATTRS:
-            continue
-        block_device_obj[key] = db_block_device[key]
-    if 'instance' in expected_attrs:
-        my_inst = instance.Instance()
-        instance.Instance._from_db_object(context, my_inst, db_block_device['instance'])
-    block_device_obj.instance = my_inst
-
-    block_device_obj._context = context
-    block_device_obj.obj_reset_changes()
-    return block_device_obj
+ 63     @staticmethod
+ 64     def _from_db_object(context, block_device_obj,
+ 65                         db_block_device, expected_attrs=None):
+ 66         if expected_attrs is None:
+ 67             expected_attrs = []
+ 68         for key in block_device_obj.fields:
+ 69             if key in BLOCK_DEVICE_OPTIONAL_ATTRS:
+ 70                 continue
+ 71             block_device_obj[key] = db_block_device[key]
+ 72         if 'instance' in expected_attrs:
+ 73             my_inst = instance.Instance()
+ 74             instance.Instance._from_db_object(
+ 75                     context, my_inst, db_block_device['instance'])
+ 76             block_device_obj.instance = my_inst
+ 77 
+ 78         block_device_obj._context = context
+ 79         block_device_obj.obj_reset_changes()
+ 80         return block_device_obj
 
 ##### 4.2) driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
  method calls **nova/virt/block_device.py**
