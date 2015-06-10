@@ -1,7 +1,7 @@
 #### 1) starts at /usr/lib/python2.7/site-packages/nova/api/openstack/compute/contrib/volumes.py
   line 388: `def create(self, req, server_id, body)`
 
-  line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
+  --> line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
 
   the code of def create()
 
@@ -54,9 +54,11 @@
   - compute_api from nova.compute.API()
 
 #### 2) Above calls nova/compute/api.py 
-  line 2782: def attach_volume(self, context, instance, volume_id, ...) 
+  line 2782: `def attach_volume(self, context, instance, volume_id, ...)` which calls 
 
-  line 2747: def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)
+  --> line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
+
+  the code for `def _attach_volume()`
 
     # NOTE(vish): This is done on the compute host because we want
     # to avoid a race where two devices are requested at
@@ -69,7 +71,7 @@
         volume = self.volume_api.get(context, volume_id)
         self.volume_api.check_attach(context, volume, instance=instance)
         self.volume_api.reserve_volume(context, volume_id)
-        => self.compute_rpcapi.attach_volume(context, instance, volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
+        **=>** self.compute_rpcapi.attach_volume(context, instance, volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
     except Exception:
         with excutils.save_and_reraise_exception():
             volume_bdm.destroy(context)
