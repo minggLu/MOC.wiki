@@ -60,23 +60,42 @@
 
   the code for `def _attach_volume()`
 
-    # NOTE(vish): This is done on the compute host because we want
-    # to avoid a race where two devices are requested at
-    # the same time. When db access is removed from
-    # compute, the bdm will be created here and we will
-    # have to make sure that they are assigned atomically.
-    device = self.compute_rpcapi.reserve_block_device_name(context, device=device, instance=instance, volume_id=volume_id, disk_bus=disk_bus,                                                   device_type=device_type)
-    volume_bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
-    try:
-        volume = self.volume_api.get(context, volume_id)
-        self.volume_api.check_attach(context, volume, instance=instance)
-        self.volume_api.reserve_volume(context, volume_id)
-        self.compute_rpcapi.attach_volume(context, instance, volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
-    except Exception:
-        with excutils.save_and_reraise_exception():
-            volume_bdm.destroy(context)
-    return device
-  
+    def _attach_volume(self, context, instance, volume_id, device,
+                       disk_bus, device_type):
+        """Attach an existing volume to an existing instance.
+
+        This method is separated to make it possible for cells version
+        to override it.
+        """
+        # NOTE(vish): This is done on the compute host because we want
+        #             to avoid a race where two devices are requested at
+        #             the same time. When db access is removed from
+        #             compute, the bdm will be created here and we will
+        #             have to make sure that they are assigned atomically.
+        device = self.compute_rpcapi.reserve_block_device_name(
+            context, device=device, instance=instance, volume_id=volume_id,
+            disk_bus=disk_bus, device_type=device_type)
+        volume_bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(
+            context, volume_id)
+        try:
+            volume = self.volume_api.get(context, volume_id)
+            self.volume_api.check_attach(context, volume, instance=instance)
+            self.volume_api.reserve_volume(context, volume_id)
+            self.compute_rpcapi.attach_volume(context, instance=instance,
+                    volume_id=volume_id, mountpoint=device, bdm=volume_bdm)
+        except Exception:
+            with excutils.save_and_reraise_exception():
+                volume_bdm.destroy(context)
+
+        return device
+
+    @wrap_check_policy
+    @check_instance_lock
+    @check_instance_state(vm_state=[vm_states.ACTIVE, vm_states.PAUSED,
+                                    vm_states.STOPPED, vm_states.RESIZED,
+                                    vm_states.SOFT_DELETED],
+                          task_state=[None])
+    
   **compute_rpcapi from nova.compute.rpcapi**
 
 #### 3) Above calls nova/compute/rpcapi.py 
