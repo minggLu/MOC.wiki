@@ -248,8 +248,8 @@ blah log
       - in step 5 bdm.attach() called with do_driver_attach=True, do_check_attach=False
     - line 231: connector = virt_driver.get_volume_connector(instance) (6.1)
     - line 232: connection_info = volume_api.initialize_connection(context, volume_id, connector) (6.2)
-    - line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7)
-    - line 264: volume_api.attach(context, volume_id, instance['uuid'],self['mount_device'], mode=mode) (7.1)
+    - line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7.1)
+    - line 264: volume_api.attach(context, volume_id, instance['uuid'],self['mount_device'], mode=mode) (7.2)
 
 code:
 
@@ -353,7 +353,7 @@ which calls
      72             }
      73 
 
-#### 7) after all the substeps in 6), call nova/virt/libvirt/driver.py
+#### 7.1) after all the substeps in 6), call nova/virt/libvirt/driver.py
   line 1210: def attach_volume(self, context, connection_info, instance, mountpoint, disk_bus=None, device_type=None, encryption=None)
 
     1210     def attach_volume(self, context, connection_info, instance, mountpoint,
@@ -401,7 +401,7 @@ Blah here's encryption stuff
 
 default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
 
-##### 7.1) calls nova/volume/cinder.py 
+##### 7.2) calls nova/volume/cinder.py 
   - `volume_api` = `nova.volume.API`
     - an API interface for interacting with the volume manager 
   - line 260: `def attach()` is being called by step 6
@@ -414,7 +414,7 @@ code:
     262                                              mountpoint, mode=mode)
     263 
 
-###### 7.1.1) calls cinder/volume/api.py 
+###### 7.2.1) calls cinder/volume/api.py 
   - line 406: `def attach()` calls `volume_rpcapi.attach_volume()` method
     - `volume_rpcapi` = `cinder.volume.rpcapi.VolumeAPI` class (7.1.2)
 code: 
@@ -432,7 +432,7 @@ Blah update readonly metadata and raise exception stuff
     424                                                 mountpoint,
     425                                                 mode)
 
-###### 7.1.2) calls cinder/volume/rpcapi.py class `VolumeAPI`
+###### 7.2.2) calls cinder/volume/rpcapi.py class `VolumeAPI`
   - line 100 uses rpcapi.call operation 
     - message gets send to cinder/volume/manager.py (7.1.3)
 
@@ -449,9 +449,10 @@ code:
     104                          mountpoint=mountpoint,
     105                          mode=mode)
 
-###### 7.1.3) calls cinder/volume/manager.py 
+###### 7.2.3) calls cinder/volume/manager.py 
 
 code: 
+
     573     def attach_volume(self, context, volume_id, instance_uuid, host_name,
     574                       mountpoint, mode):
     575         """Updates db to show volume is attached."""
@@ -520,7 +521,7 @@ Ensure that a volume is attached.
 
     651         return do_attach()
 
-###### 7.1.4) calls `def attach_volume(...) in cinder/volume/drivers/ one of the drivers
+###### 7.2.4) calls `def attach_volume(...) in cinder/volume/drivers/ one of the drivers
   - assume its /cinder/volume/drivers/san/hp/hp_3par_iscsi.py, in class `HP3PARISCSIDriver(cinder.volume.driver.ISCSIDriver)` 
     - line 445: `self.common.attach_volume(volume, instance_uuid)`
       - in /cinder/volume/drivers/san/hp/hp_3par_common.py, line 1052: `self.update_volume_key_value_pair(volume,'HPQ-CS-instance_uuid',instance_uuid)`
