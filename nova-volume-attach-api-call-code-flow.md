@@ -471,7 +471,7 @@ Blah some checks for volume status see if its being attach by another instance/h
     602             self._notify_about_volume_usage(context, volume,
     603                                             "attach.start")
 
-update volume and volume metadata, volume is attached. 
+update volume and volume metadata, volume is attached. (7.2.4)
 
     604             self.db.volume_update(context, volume_id,
     605                                   {"instance_uuid": instance_uuid,
@@ -499,7 +499,7 @@ Blah raise exception if volume is read only
     632                 # and the volume status updated.
     633                 utils.require_driver_initialized(self.driver)
 
-Tell driver to do attach (7.1.4)
+Tell driver to do attach (7.2.5)
 
     635                 self.driver.attach_volume(context,
     636                                           volume,
@@ -521,7 +521,36 @@ Ensure that a volume is attached.
 
     651         return do_attach()
 
-###### 7.2.4) calls `def attach_volume(...) in cinder/volume/drivers/ one of the drivers
+###### 7.2.4) calls cinder/db/sqlalchemy/api.py 
+  - called by line 604 from above, because backend mapping is set to cinder.db.sqlalchemy.api 
+
+code:
+
+    1377 def volume_update(context, volume_id, values):
+    1378     session = get_session()
+    1379     with session.begin():
+    1380         metadata = values.get('metadata')
+    1381         if metadata is not None:
+    1382             _volume_user_metadata_update(context,
+    1383                                          volume_id,
+    1384                                          values.pop('metadata'),
+    1385                                          delete=True,
+    1386                                          session=session)
+    1387 
+    1388         admin_metadata = values.get('admin_metadata')
+    1389         if is_admin_context(context) and admin_metadata is not None:
+    1390             _volume_admin_metadata_update(context,
+    1391                                           volume_id,
+    1392                                           values.pop('admin_metadata'), 
+    1393                                           delete=True,
+    1394                                           session=session)
+    1395 
+    1396         volume_ref = _volume_get(context, volume_id, session=session)
+    1397         volume_ref.update(values)
+    1398         volume_ref.save(session=session)
+    1399         return volume_ref
+
+###### 7.2.5) calls `def attach_volume(...) in cinder/volume/drivers/ one of the drivers
   - assume its /cinder/volume/drivers/san/hp/hp_3par_iscsi.py, in class `HP3PARISCSIDriver(cinder.volume.driver.ISCSIDriver)` 
     - line 445: `self.common.attach_volume(volume, instance_uuid)`
       - in /cinder/volume/drivers/san/hp/hp_3par_common.py, line 1052: `self.update_volume_key_value_pair(volume,'HPQ-CS-instance_uuid',instance_uuid)`
