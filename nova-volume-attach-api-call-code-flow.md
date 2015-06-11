@@ -1,68 +1,51 @@
 #### 1) starts at /usr/lib/python2.7/site-packages/nova/api/openstack/compute/contrib/volumes.py
-  --> line 388: `def create(self, req, server_id, body)`
   
-  ----> line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
-
-  ------> `compute_api` from `nova.compute.API()` (see 2)
+  * line 388: `def create(self, req, server_id, body)`
+    * line 415: `device = self.compute_api.attach_volume(context, instance, volume_id, device)`
+      * `compute_api` from `nova.compute.API()` (see 2)
 
 the code
 
-    """Attach a volume to an instance."""
-    context = req.environ['nova.context']
-    authorize(context)
-    authorize_attach(context, action='create')
+    387     @wsgi.serializers(xml=VolumeAttachmentTemplate)
+    388     def create(self, req, server_id, body):
+    389         """Attach a volume to an instance."""
+    390         context = req.environ['nova.context']
+    391         authorize(context)
+    392         authorize_attach(context, action='create')
+    393 
+    394         if not self.is_valid_body(body, 'volumeAttachment'):
+    395             raise exc.HTTPUnprocessableEntity()
+    396         try:
+    397             volume_id = body['volumeAttachment']['volumeId']
+    398         except KeyError:
+    399             msg = _("volumeId must be specified.")
+    400             raise exc.HTTPBadRequest(explanation=msg)
+    401         device = body['volumeAttachment'].get('device')
+    402 
+    403         self._validate_volume_id(volume_id)
 
-    if not self.is_valid_body(body, 'volumeAttachment'):
-        raise exc.HTTPUnprocessableEntity()
-    try:
-        volume_id = body['volumeAttachment']['volumeId']
-    except KeyError:
-        msg = _("volumeId must be specified.")
-        raise exc.HTTPBadRequest(explanation=msg)
-    device = body['volumeAttachment'].get('device')
+Blah a log function
 
-    self._validate_volume_id(volume_id)
+    412         try:
+    413             instance = self.compute_api.get(context, server_id,
+    414                                             want_objects=True)
+    415             device = self.compute_api.attach_volume(context, instance,
+    416                                                     volume_id, device)
 
-    LOG.audit(_("Attach volume %(volume_id)s to instance %(server_id)s ""at %(device)s"),{'volume_id': volume_id,'device': device,'server_id': server_id},context=context)
-
-    try:
-        instance = self.compute_api.get(context, server_id,want_objects=True)
-        device = self.compute_api.attach_volume(context, instance,volume_id, device)
-    except exception.NotFound:
-        raise exc.HTTPNotFound()
-    except exception.InstanceIsLocked as e:
-        raise exc.HTTPConflict(explanation=e.format_message())
-    except exception.InstanceInvalidState as state_error:
-        common.raise_http_conflict_for_instance_invalid_state(state_error,'attach_volume')
-
-    # The attach is async
-    attachment = {}
-    attachment['id'] = volume_id
-    attachment['serverId'] = server_id
-    attachment['volumeId'] = volume_id
-    attachment['device'] = device
-
-    # NOTE(justinsb): And now, we have a problem...
-    # The attach is async, so there's a window in which we don't see
-    # the attachment (until the attachment completes). We could also
-    # get problems with concurrent requests. I think we need an
-    # attachment state, and to write to the DB here, but that's a bigger
-    # change.
-    # For now, we'll probably have to rely on libraries being smart
-
-    # TODO(justinsb): How do I return "accepted" here?
-    return {'volumeAttachment': attachment}
+Blah error exception 
 
 #### 2) Above calls nova/compute/api.py 
-  --> line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
 
-  ----> which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
+  - line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
+    - which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
+      - which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
+      - and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
 
-  ------> which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
+  - line 2765, 2766, 2767 calls volume_api which is the way nova interacts with cinder volumes 
+    - they do get information, checks attach, and reserve spots but not creating a volume
+    - looks like the operation is mainly handled by nova 
 
-  ------> and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
-
-  the code for `def _attach_volume()`
+the code for `def _attach_volume()`
 
     2747     def _attach_volume(self, context, instance, volume_id, device,
     2748                        disk_bus, device_type):
@@ -101,24 +84,14 @@ the code
     2781                           task_state=[None])
     2782     
 
-  - line 2782: `def attach_volume(self, context, instance, volume_id, ...)`  
-    - which calls line 2747: `def _attach_volume(self, context, instance, volume_id, device, disk_bus, device_type)`
-      - which calls `compute_rpcapi` from `nova.compute.rpcapi` (see 3)
-      - and block_device_obj from nova.object.block_object (see 4.1, 4.1.1, 4.1.2)
-
-  - line 2765, 2766, 2767 calls volume_api which is the way nova interacts with cinder volumes 
-    - they do get information, checks attach, and reserve spots but not creating a volume
-    - looks like the operation is mainly handled by nova 
-
 #### 3) Above calls nova/compute/rpcapi.py 
 
-  --> line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
+  - line 340: `def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None)`
+    - send message request to queuing system 
+    - send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
+    - using rpc.cast() operation (see 4)
 
-  ---->send message request to queuing system 
-    
-  ----> send message 'attach_volume' and the kw (spec of the vm and volume) to 'topic consumer' (workers)
-    
-  ----> using rpc.cast() operation (see 4)
+code:
 
      340     def attach_volume(self, ctxt, instance, volume_id, mountpoint, bdm=None):
      341         # NOTE(ndipanov): Remove volume_id and mountpoint on the next major
@@ -136,17 +109,14 @@ the code
      353                 version=version)
      354         cctxt.cast(ctxt, 'attach_volume', **kw)
 
-
 #### 4) Above method calls nova/compute/manager.py 
-  --> message reaches manager
+  - message reaches manager
+  - line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
+    - line 4160 calls nova/objects/block_device.py (4.1)
+    - line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class, transfer the driver block device into driver volume block device (4.2)
+  - attach_volume() calls _attach_volume() (see step 5)
 
-  --> line 4156: `def attach_volume(self, context, volume_id, mountpoint, instance, bdm=None)`
-
-  ----> line 4160 calls nova/objects/block_device.py (4.1)
-    
-  ----> line 4162 calls nova/object/block_device.py class DriverVolumeBlockDevice class, transfer the driver block device into driver volume block device (4.2)
-
-  --> attach_volume() calls _attach_volume() (see step 5)
+code: 
 
     4152     @object_compat
     4153     @wrap_exception()
@@ -167,13 +137,13 @@ the code
     4168 
 
 ##### 4.1) 4160: bdm = block_device_obj.BlockDeviceMapping.get_by_volume_id(context, volume_id)
-  method calls **nova/objects/block_device.py**
+  method calls **nova/objects/block_device.py** to get block device mapping by volume id
+  get block device mapping from database 
+  - line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
+    - line 128: calls nova/db/api.py to get block device mapping (4.1.1)
+    - line 138: calls nova/object/block_device.py function _from_db_object(4.1.2) to get block device object
 
-  --> line 124: `def get_by_volume_id(cls, context, volume_id, instance_uuid=None, expected_attrs=None)`
-
-  ----> line 128: calls nova/db/api.py to get block device mapping (4.1.1)
-    
-  ----> line 138: calls nova/object/block_device.py function _from_db_object(4.1.2)
+code: 
 
     123     @base.remotable_classmethod
     124     def get_by_volume_id(cls, context, volume_id,
@@ -194,15 +164,16 @@ the code
     139                                    expected_attrs=expected_attrs)
     140 
 
-  get block device mapping from database 
-
 ###### 4.1.1) 128: db_bdm = db.block_device_mapping_get_by_volume_id(context, volume_id, _expected_cols(expected_attrs))
-
-  get block device object by volume id     
  
-  Above method calls **nova/db/api.py**
+  Above method calls **nova/db/api.py** to get block device object by volume id     
 
-  ----> line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
+  - line 1194: `return IMPL.block_device_mapping_get_by_volume_id(context, volume_id, columns_to_join)`
+    - IMPL = db_api.DBAPI
+      - calls **nova/openstack/common/db/api.py** - class DBAPI 
+        - # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
+
+code:
 
     1194 def block_device_mapping_get_by_volume_id(context, volume_id,
     1195         columns_to_join=None):
@@ -211,15 +182,7 @@ the code
     1198             columns_to_join)
     1199 
 
-  ------> IMPL = db_api.DBAPI
-
-  Above method calls **nova/openstack/common/db/api.py** - class DBAPI 
-
-    # A DB backend module should implement a method named 'get_backend' which takes no arguments. The method can return any object that implements DB API methods.
-
 ###### 4.1.2) 138: return cls._from_db_object(context, cls(), db_bdm, expected_attrs=expected_attrs)
-
-  ----> line 64:  def _from_db_object(context, block_device_obj, db_block_device, expected_attrs=None)
 
      63     @staticmethod
      64     def _from_db_object(context, block_device_obj,
@@ -230,6 +193,9 @@ the code
      69             if key in BLOCK_DEVICE_OPTIONAL_ATTRS:
      70                 continue
      71             block_device_obj[key] = db_block_device[key]
+
+I'm confused about this part... They make an instance out of the given instance and get a block device object from the data base with that instance? And then assigns assigns that instance to block_device_obj? 
+
      72         if 'instance' in expected_attrs:
      73             my_inst = instance.Instance()
      74             instance.Instance._from_db_object(
@@ -243,24 +209,21 @@ the code
 ##### 4.2) 4162: driver_bdm = driver_block_device.DriverVolumeBlockDevice(bdm) 
  method calls **nova/virt/block_device.py**
 
-  --> line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
-    
-  ----> looks like this class handles all the driver function implementation 
-    
-  ----> attach() see step 6
+  - line 181: class DriverVolumeBlockDevice(DriverBlockDevice)
+    - looks like this class handles all the driver function implementation 
+    - attach() see step 6
  
 #### 5) in nova/compute/manager.py 
+  - line 4169: `def _attach_volume(self, context, instance, bdm)`
+    - line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True) (step 6)
 
-  --> line 4169: `def _attach_volume(self, context, instance, bdm)`
-    
-  ----> line 4176: bmd.attach(context, instance, self.volume_api, self.driver, do_check_attach=False, do_driver_attach=True) (step 6)
+code:
 
     4169     def _attach_volume(self, context, instance, bdm):
     4170         context = context.elevated()
-    4171         LOG.audit(_('Attaching volume %(volume_id)s to %(mountpoint)s'),
-    4172                   {'volume_id': bdm.volume_id,
-    4173                   'mountpoint': bdm['mount_device']},
-    4174                   context=context, instance=instance)
+
+blah log 
+
     4175         try:
     4176             bdm.attach(context, instance, self.volume_api, self.driver,
     4177                        do_check_attach=False, do_driver_attach=True)
@@ -278,22 +241,25 @@ the code
     4189             context, instance, "volume.attach", extra_usage_info=info)
     4190 
 
-
-  
 #### 6) above method calls nova/virt/block_device.py 
-  --> calls the DriverVolumeBlockDevice attach() function 
-  
-  --> line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
-    
-  ----> line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7)
+
+  - calls the DriverVolumeBlockDevice attach() function 
+    - line 222: def attach(self, context, instance, volume_api, virt_driver, do_check_attach=True, do_driver_attach=False)
+      - in step 5 bdm.attach() called with do_driver_attach=True, do_check_attach=False
+    - line 231: connector = virt_driver.get_volume_connector(instance) (6.1)
+    - line 232: connection_info = volume_api.initialize_connection(context, volume_id, connector) (6.2)
+    - line 246: virt_driver.attach_volume() calls nova/virt/libvirt/driver.py (step 7)
+    - line 264: volume_api.attach(context, volume_id, instance['uuid'],self['mount_device'], mode=mode) (7.1)
+
+code:
 
     221     @update_db
     222     def attach(self, context, instance, volume_api, virt_driver,
     223                do_check_attach=True, do_driver_attach=False):
     224         volume = volume_api.get(context, self.volume_id)
-    225         if do_check_attach:
-    226             volume_api.check_attach(context, volume, instance=instance)
-    227 
+
+Blah do check attach
+
     228         volume_id = volume['id']
     229         context = context.elevated()
     230 
@@ -316,15 +282,9 @@ the code
     247                         context, connection_info, instance,
     248                         self['mount_device'], disk_bus=self['disk_bus'],
     249                         device_type=self['device_type'], encryption=encryption)
-    250             except Exception:  # pylint: disable=W0702
-    251                 with excutils.save_and_reraise_exception():
-    252                     LOG.exception(_("Driver failed to attach volume "
-    253                                     "%(volume_id)s at %(mountpoint)s"),
-    254                                   {'volume_id': volume_id,
-    255                                    'mountpoint': self['mount_device']},
-    256                                   context=context, instance=instance)
-    257                     volume_api.terminate_connection(context, volume_id,
-    258                                                     connector)
+
+Blah exception
+
     259         self['connection_info'] = connection_info
     260 
     261         mode = 'rw'
@@ -334,10 +294,11 @@ the code
     265                           self['mount_device'], mode=mode)
     266 
 
-##### 6.1) line 231 from (6) calls nova/virt/libvirt/driver.py 
-  --> line 1141: def get_volume_connector(self, instance)
-    
-  ----> getting information from nova.conf and writing them into connector and passing it back to attach_volume(), gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
+##### 6.1) line 231 `virt_driver.get_volume_connector(instance)` calls nova/virt/libvirt/driver.py 
+  - line 1141: def get_volume_connector(self, instance)
+    - getting information from nova.conf and writing them into connector and passing it back to attach_volume(), gets ip and host from nova.conf and set initiator, wwnns, and wwpns 
+
+code:
 
     1162         connector = {'ip': CONF.my_ip,
     1163                      'host': CONF.host}
@@ -352,30 +313,32 @@ the code
     1172         return connector
     1173 
 
-##### 6.2) line 232 from (6) calls nova/volume/cinder.py 
-  --> line 269: def initialize_connection(self, context, volume_id, connector)
-    
-  ----> call cinder api through cinderclient to initialize connection 
+##### 6.2) line 232 `volume_api.initialize_connection()` calls nova/volume/cinder.py 
 
-    return cinderclient(context).volumes.initialize_connection(volume_id, connector)
+  `return cinderclient(context).volumes.initialize_connection(volume_id, connector)`
+
+  - line 269: def initialize_connection(self, context, volume_id, connector)
+    - call cinder api through cinderclient to initialize connection 
 
 ###### 6.2.1) the above method calls cinder/volume/api.py     
-  --> cinderclient = cinder rest api handler
-  
-  --> line 432: def initialize_connection 
 
-    return self.volume_rpcapi.initialize_connection(context, volume, connector)
+  - cinderclient = cinder rest api handler
+  - line 432: def initialize_connection 
+    - volume_rpcapi --> cinder/volume/rpcapi.py line 116: 
 
-  ------> volume_rpcapi --> cinder/volume/rpcapi.py line 116: 
+  `return self.volume_rpcapi.initialize_connection(context, volume, connector)`
 
-    def initialize_connection(...) 
-        cctxt = self.client.prepare(server=volume['host'])
-        return cctxt.call(ctxt, 'initialize_connection', volume_id=volume['id'], connector=connector)
+which calls
+
+    116     def initialize_connection(self, ctxt, volume, connector):
+    117         cctxt = self.client.prepare(server=volume['host'])
+    118         return cctxt.call(ctxt, 'initialize_connection',
+    119                           volume_id=volume['id'],
+    120                           connector=connector)
 
 ###### 6.2.2) cctxt.call calls cinder/volume/manager.py 
-  --> line 741: def initialize_connection() 
-    
-  ----> line 803: conn_info = self.driver.initialize_connection(volume, connector)
+  - line 741: def initialize_connection() 
+    - line 803: conn_info = self.driver.initialize_connection(volume, connector)
 
 ###### 6.2.3) above calls cinder/volume/driver.py which calls cinder/volume/drivers/block_device.py 
 
@@ -411,19 +374,9 @@ the code
     1225         if ('data' in connection_info):
     1226             data = connection_info['data']
     1227         if ('logical_block_size' in data or 'physical_block_size' in data):
-    1228             if ((CONF.libvirt.virt_type != "kvm" and
-    1229                  CONF.libvirt.virt_type != "qemu")):
-    1230                 msg = _("Volume sets block size, but the current "
-    1231                         "libvirt hypervisor '%s' does not support custom "
-    1232                         "block size") % CONF.libvirt.virt_type
-    1233                 raise exception.InvalidHypervisorType(msg)
-    1234 
-    1235             if not self.has_min_version(MIN_LIBVIRT_BLOCKIO_VERSION):
-    1236                 ver = ".".join([str(x) for x in MIN_LIBVIRT_BLOCKIO_VERSION])
-    1237                 msg = _("Volume sets block size, but libvirt '%s' or later is      "
-    1238                         "required.") % ver
-    1239                 raise exception.Invalid(msg)
-    1240 
+
+Blah here are some if statement and invalid exceptions if user uses customize block size
+
     1241         disk_info = blockinfo.get_info_from_bdm(CONF.libvirt.virt_type, bdm)
     1242         conf = self.volume_driver_method('connect_volume',
     1243                                          connection_info,
@@ -443,24 +396,132 @@ the code
     1257             if 'data' in connection_info:
     1258                 connection_info['data']['device_path'] = conf.source_path
     1259 
-    1260             if encryption:
-    1261                 encryptor = self._get_volume_encryptor(connection_info,
-    1262                                                        encryption)
-    1263                 encryptor.attach_volume(context, **encryption)
-    1264 
-    1265             virt_dom.attachDeviceFlags(conf.to_xml(), flags)
-    1266         except Exception as ex:
-    1267             if isinstance(ex, libvirt.libvirtError):
-    1268                 errcode = ex.get_error_code()
-    1269                 if errcode == libvirt.VIR_ERR_OPERATION_FAILED:
-    1270                     self.volume_driver_method('disconnect_volume',
-    1271                                               connection_info,
-    1272                                               disk_dev)
-    1273                     raise exception.DeviceIsBusy(device=disk_dev)
-    1274 
-    1275             with excutils.save_and_reraise_exception():
-    1276                 self.volume_driver_method('disconnect_volume',
-    1277                                           connection_info,
-    1278                                           disk_dev)
 
-  default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
+Blah here's encryption stuff
+
+default driver type libvirt unless specified in ComputeManager class in nova/compute/manager.py line 597 
+
+##### 7.1) calls nova/volume/cinder.py 
+  - `volume_api` = `nova.volume.API`
+    - an API interface for interacting with the volume manager 
+  - line 260: `def attach()` is being called by step 6
+    - and it calls line 261 cinderclient, which calls cinder/volume/api.py (7.1.1) 
+
+code: 
+
+    260     def attach(self, context, volume_id, instance_uuid, mountpoint, mode='rw    '):
+    261         cinderclient(context).volumes.attach(volume_id, instance_uuid,
+    262                                              mountpoint, mode=mode)
+    263 
+
+###### 7.1.1) calls cinder/volume/api.py 
+  - line 406: `def attach()` calls `volume_rpcapi.attach_volume()` method
+    - `volume_rpcapi` = `cinder.volume.rpcapi.VolumeAPI` class (7.1.2)
+code: 
+
+    405     @wrap_check_policy
+    406     def attach(self, context, volume, instance_uuid, host_name,
+    407                mountpoint, mode):
+
+Blah update readonly metadata and raise exception stuff
+
+    420         return self.volume_rpcapi.attach_volume(context,
+    421                                                 volume,
+    422                                                 instance_uuid,
+    423                                                 host_name,
+    424                                                 mountpoint,
+    425                                                 mode)
+
+###### 7.1.2) calls cinder/volume/rpcapi.py class `VolumeAPI`
+  - line 100 uses rpcapi.call operation 
+    - message gets send to cinder/volume/manager.py (7.1.3)
+
+code:
+
+    96     def attach_volume(self, ctxt, volume, instance_uuid, host_name,
+    97                       mountpoint, mode):
+    98 
+    99         cctxt = self.client.prepare(server=volume['host'], version='1.11')
+    100        return cctxt.call(ctxt, 'attach_volume',
+    101                          volume_id=volume['id'],
+    102                          instance_uuid=instance_uuid,
+    103                          host_name=host_name,
+    104                          mountpoint=mountpoint,
+    105                          mode=mode)
+
+###### 7.1.3) calls cinder/volume/manager.py 
+
+code: 
+    573     def attach_volume(self, context, volume_id, instance_uuid, host_name,
+    574                       mountpoint, mode):
+    575         """Updates db to show volume is attached."""
+    576         @utils.synchronized(volume_id, external=True)
+    577         def do_attach():
+    578             # check the volume status before attaching
+
+get volume and its metadata from database:
+
+    579             volume = self.db.volume_get(context, volume_id)
+    580             volume_metadata = self.db.volume_admin_metadata_get(
+    581                 context.elevated(), volume_id)
+
+Blah some checks for volume status see if its being attach by another instance/host/different mode, or its status is available/attaching 
+
+    602             self._notify_about_volume_usage(context, volume,
+    603                                             "attach.start")
+
+update volume and volume metadata, volume is attached. 
+
+    604             self.db.volume_update(context, volume_id,
+    605                                   {"instance_uuid": instance_uuid,
+    606                                    "attached_host": host_name,
+    607                                    "status": "attaching",
+    608                                    "attach_time": timeutils.strtime()})
+    609             self.db.volume_admin_metadata_update(context.elevated(),
+    610                                                  volume_id,
+    611                                                  {"attached_mode": mode},
+    612                                                  False)
+    613 
+
+Blah validation check for instance uuid
+
+    619             host_name_sanitized = utils.sanitize_hostname(
+    620                 host_name) if host_name else None
+    621 
+    622             volume = self.db.volume_get(context, volume_id)
+
+Blah raise exception if volume is read only
+
+    629             try:
+    630                 # NOTE(flaper87): Verify the driver is enabled
+    631                 # before going forward. The exception will be caught
+    632                 # and the volume status updated.
+    633                 utils.require_driver_initialized(self.driver)
+
+Tell driver to do attach (7.1.4)
+
+    635                 self.driver.attach_volume(context,
+    636                                           volume,
+    637                                           instance_uuid,
+    638                                           host_name_sanitized,
+    639                                           mountpoint)
+
+Blah raise error when attach fail and update database to set volume status to error_attaching
+
+Ensure that a volume is attached. 
+    645             volume = self.db.volume_attached(context.elevated(),
+    646                                              volume_id,
+    647                                              instance_uuid,
+    648                                              host_name_sanitized,
+    649                                              mountpoint)
+    650             self._notify_about_volume_usage(context, volume, "attach.end")
+
+`do_attach()` defined in line 577-650 
+
+    651         return do_attach()
+
+###### 7.1.4) calls `def attach_volume(...) in cinder/volume/drivers/ one of the drivers
+  - assume its /cinder/volume/drivers/san/hp/hp_3par_iscsi.py, in class `HP3PARISCSIDriver(cinder.volume.driver.ISCSIDriver)` 
+    - line 445: `self.common.attach_volume(volume, instance_uuid)`
+      - in /cinder/volume/drivers/san/hp/hp_3par_common.py, line 1052: `self.update_volume_key_value_pair(volume,'HPQ-CS-instance_uuid',instance_uuid)`
+        - looks like this is just updating keypair. 
