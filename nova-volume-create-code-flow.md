@@ -12,6 +12,7 @@ code:
 Blah: get infomation for volume type, metadata, snapshot, size, availablitiy zone
 
 here creates the new volume from volume api (2)
+
     247         try:
     248             new_volume = self.volume_api.create(
     249                 context,
@@ -268,6 +269,7 @@ code:
   * scheduller_rpcapi = cinder.scheduler.rpcapi.
     * do a cast on operation cinder-scheduler 
       * message sent to scheduler manager, method volume_create() (5.1.1)
+
 code:
 
     51     def create_volume(self, ctxt, topic, volume_id, snapshot_id=None,
